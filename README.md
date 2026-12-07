@@ -1,375 +1,239 @@
-# Video Pose Annotation Tool
+# 视频 2D 人体姿态标注工具 (Video Pose Annotation Tool)
 
-A lightweight, privacy-focused tool specifically designed for annotating single subject's 2D pose in videos. This tool is particularly suited for behavioral studies, offering direct video frame annotation capabilities and smart features to avoid redundant labeling across multiple videos. Current setting is for COCO17 skeleton, but other human/animal skeleton can be applied easily.
+这是一个轻量级、注重隐私保护的本地桌面工具，专为标注视频或图像序列中**单目标的 2D 姿态关键点**而设计。本工具非常适合行为学研究与姿态估计数据集制作，支持直接读取视频按需抽帧标注，并具备跨视频来源追踪与重复帧检测机制。默认配置采用 **COCO-17 人体骨架**，也可轻松扩展为其他自定义人体或动物骨架结构。
 
-![Tool Overview](images/gui.png)
-*Main interface showing keypoint annotation, skeleton visualization, and control panel*
+![工具界面概览](images/gui.png)
+*主界面展示：左侧关键点与骨架可视化画布，右侧控制面板（现已全面汉化为中文界面）*
 
-## Why Choose This Tool?
+## 为什么选择本工具？
 
-- **Video-Centric**: Directly works with video files, automatically extracting frames for annotation
-- **Image Sequence Support**: Loads folders of zero-based numbered images as video-like frame sequences
-- **Smart Organization**: 
-  - Supports multiple videos in the same annotation project
-  - Helps avoid duplicate labeling of same frame from the same videos
-  - Maintains clear source tracking for each annotated frame
-- **Privacy First**: Runs completely locally - perfect for sensitive behavioral study data
-- **Research-Oriented**: 
-  - Designed for behavioral studies
-  - Efficient workflow for frame-by-frame analysis
-  - Clear visualization of pose progression
-- **Customizable**: Define your own skeleton structure and keypoint configurations
-- **Lightweight**: Minimal dependencies, quick setup, runs smoothly on standard hardware
+- **直接面向视频**：直接加载视频文件，仅在保存标注时自动抽取对应帧，无需预先将整段视频拆分为海量图片
+- **支持图片序列**：支持将按数字编号命名的图片文件夹作为连续帧序列加载
+- **智能项目管理**：
+  - 支持在同一个标注项目中合并管理多个视频的标注
+  - 自动检测同一视频的重复帧，避免重复打标
+  - 清晰追踪每一帧标注对应的源视频与帧号
+- **隐私安全优先**：完全在本地离线运行，非常适合敏感实验或行为学研究数据
+- **面向科研与训练**：
+  - 导出的标注文件遵循标准 **COCO Keypoint JSON** 格式，可直接用于主流姿态估计模型（如 YOLO-Pose、MMPose 等）训练
+  - 虽然界面与画布显示中文关键点名称（如“鼻子”、“左肩”），底层导出的 JSON 仍保持标准 COCO 英文标识（如 `nose`、`left_shoulder`），兼顾易用性与框架兼容性
+- **高度可定制**：可在 `pose_config.py` 中自定义骨架结构、关键点名称、中文显示名及配色
+- **轻量易部署**：依赖极少，普通电脑即可流畅运行，并支持中文文件路径读写
 
-The tool follows the COCO format standard while providing specialized features for video-based pose annotation.
+## 功能特性
 
-## Features
+- 交互式姿态关键点标注与可视化回看
+- 支持标准 COCO 格式 JSON 标注文件的读取与更新
+- 可配置的关键点与骨骼连线定义
+- 实时可视化渲染：
+  - 区分可见性状态的关键点及中文名称标签
+  - 骨骼拓扑连线
+  - 根据关键点自动计算的外接边界框（Bounding Box）
+  - 当前帧元数据与标注进度统计
+- 支持鼠标滚轮以光标为中心缩放画布
+- 深色画布背景，便于观察关键点与骨架
+- 支持加载形如 `000000000000.jpg` 的数字编号图片文件夹
 
-- Interactive visualization of pose keypoint annotations
-- Support for COCO format JSON annotations
-- Configurable keypoint and skeleton definitions
-- Real-time visualization of:
-  - Keypoints with visibility states
-  - Skeleton connections
-  - Bounding boxes
-  - Frame-specific information
-- Zoom and pan capabilities
-- Dark mode interface for better visibility
-- Folder-based image sequence loading with filenames like `000000000000.jpg`
+## 环境依赖
 
-## Requirements
-
-```
+```text
 python >= 3.6
 PyQt5
 opencv-python-headless
 numpy
 ```
 
-## Project Structure
+## 项目目录结构
 
+```text
+human_pose_annotator/
+├── pose_config.py        # 姿态配置管理（关键点定义、中文名称映射、骨架连线、颜色）
+├── annotator.py          # 主图形界面程序（中文界面）
+├── requirements.txt      # Python 依赖列表
+├── README.md             # 项目中文说明文档
+└── demo/                 # 示例视频、抽帧图片与 COCO 标注样例
+    ├── demo.mp4
+    ├── annotations.json
+    └── frames/
 ```
-pose_annotation_tool/
-- pose_config.py        # Configuration management
-- annotator.py          # Main GUI application
-- README.md             # This documentation
-- frames/               # Directory for frame images
-```
 
-## Installation
+## 安装步骤
 
-1. Clone the repository
+1. 克隆本仓库：
 ```bash
 git clone https://github.com/Sooophy/human_pose_annotator.git
 ```
-2. Install dependencies:
+
+2. 安装依赖包：
 ```bash
 pip install -r requirements.txt
 ```
 
-If you previously installed `opencv-python`, replace it with the headless wheel to
-avoid Qt plugin conflicts with PyQt:
+如果你之前安装过非 headless 版的 `opencv-python`，建议替换为 `opencv-python-headless`，以避免与 PyQt5 的 Qt 平台插件发生冲突：
 ```bash
 pip uninstall opencv-python
 pip install opencv-python-headless
 ```
 
-## Usage
+## 使用指南
 
-### Getting Started
+### 快速开始
 
-1. Launch the application:
+1. 启动程序：
 ```bash
 python annotator.py
 ```
 
-2. Video or Image Folder Loading:
-   - Click "Load Video" to select your video file(s)
-   - Click "Load Image Folder" and select any image in a folder of numbered images
-   - The tool will automatically:
-     - Extract frames from the video
-     - Create a unique identifier for each video
-     - Organize frames in the project directory
-   - For image folders, the folder name is used as the source/video name
-   - Image filenames should use zero-based numeric stems such as `000000000000.jpg`, `000000000001.jpg`, and `000000000002.jpg`
-   - Multiple videos can be loaded into the same project
-   - Previously extracted frames are detected to avoid duplication
+2. 设置输出目录与加载数据：
+   - 点击 **“设置输出目录”** 选择结果保存文件夹（程序会自动在其中创建 `frames/` 子目录；若该目录下已有 `annotations.json`，会自动加载现有标注）
+   - 点击 **“加载视频”** 选择待标注的视频文件（支持 `.mp4`、`.avi`、`.mov`）
+   - 或点击 **“加载图片文件夹”**，选中目标文件夹中的任意一张数字编号图片
+     - 图片文件夹模式下，文件夹名称将作为数据来源名称（`video_file`）记录
+     - 图片文件名应为纯数字编号（建议从 0 开始），例如 `000000000000.jpg`、`000000000001.jpg`、`000000000002.jpg`
+   - 也可以点击 **“加载已有标注 (JSON)”** 直接打开已有的 `annotations.json`（例如 `demo/annotations.json`）进行查看或修改
 
-3. Project Management:
-   - Each video maintains its own metadata
-   - Annotations are saved in a single COCO format JSON file
-   - Frame sources are tracked by video identifier
-   - Smart detection of similar poses across videos helps avoid redundant labeling
+3. 多视频项目管理：
+   - 同一个输出目录下可以先后加载多个不同视频进行标注
+   - 所有标注统一保存在同一个 COCO 格式的 `annotations.json` 文件中
+   - 每张导出图片通过 `video_file` 和 `frame_number` 追踪来源，防止同一视频同一帧被重复创建
 
-### Basic Interface Layout
+### 界面布局说明
 
-1. Top Control Buttons:
-   - "Load Video": Select video file to annotate
-   - "Load Image Folder": Select a folder of numbered image frames
-   - "Load Annotations": Import existing annotations
-   - "Set Output Directory": Choose save location
+1. **顶部文件控制按钮**：
+   - **加载视频**：选择需要标注的视频文件
+   - **加载图片文件夹**：选择包含数字编号图片的文件夹
+   - **加载已有标注 (JSON)**：导入已有的 COCO 标注文件并自动定位输出目录
+   - **设置输出目录**：指定 `annotations.json` 和 `frames/` 帧图片的保存位置
 
-2. Frame Navigation:
-   - Slider bar for video frame navigation
-   - Frame number display and input
-   - Frame Selection area above slider
+2. **已标注帧列表 / 帧导航**：
+   - **下拉选择框**：快速跳转到已保存标注的历史帧
+   - **横向滑块与帧号输入框**：在当前加载的视频或图片序列中逐帧/跳帧浏览
 
-3. Keypoint List:
-   - Complete list of keypoints to annotate
-   - Arranged in anatomical order from head to feet
-   - Left/right pairs grouped together
+3. **关键点列表**：
+   - 按人体从头到脚解剖学顺序排列，左右对称部位成对分组
+   - 点击列表项即可选中当前要打点的部位
 
-4. Bottom Control Buttons:
-   - "Reset Selected Keypoint"
-   - "Save Current Frame"
-   - "Reset All Keypoints"
-   - "Exit Program"
+4. **底部操作按钮**：
+   - **重置当前选中关键点**：清除当前选中部位的标注点
+   - **保存当前帧标注**：导出当前帧图片并将关键点写入 `annotations.json`
+   - **清空当前帧所有关键点**：清除当前画面上的全部关键点
+   - **退出程序**：弹窗确认后安全退出
 
-### Keypoint Annotation
+### 关键点标注操作
 
-1. Basic Controls:
-   - Left-click: Place or move visible keypoints
-   - Right-click: Place or move estimated/occluded keypoints
-   - "Reset Selected Keypoint": Clear current keypoint
-   - "Reset All Keypoints": Clear all keypoints in current frame
-   - "Save Current Frame": Save your annotations
+1. **基本鼠标操作**：
+   - 先在右侧 **关键点列表** 中点击选择要标注的关键点
+   - **鼠标左键点击画布**：放置或移动 **可见关键点**（COCO 可见性 `v = 2`）
+   - **鼠标右键点击画布**：放置或移动 **遮挡/估计关键点**（COCO 可见性 `v = 1`）
+   - **鼠标滚轮滚动**：放大或缩小画布以便精细打点
 
-2. Visibility States:
-   - Left-click points: Fully visible keypoints
-   - Right-click points: Estimated/occluded keypoints
-   - Unlabeled: Points not yet marked
+2. **关键点列表颜色状态反馈**：
+   - **白色背景**：尚未标注（`v = 0`）
+   - **浅绿色背景**：已标注为可见关键点（左键，`v = 2`，画布上实心显示）
+   - **黄色背景**：已标注为遮挡/估计关键点（右键，`v = 1`，画布上半透明显示）
 
-3. Keypoint List Interface:
-   - Visual status indication:
-     * White background: Unlabeled points
-     * Green highlight: Labeled points (visible, left-click)
-     * Yellow highlight: Estimated points (occluded, right-click)
-   - Complete list of keypoints:
-     * nose
-     * left_eye, right_eye
-     * left_ear, right_ear
-     * left_shoulder, right_shoulder
-     * left_elbow, right_elbow
-     * left_wrist, right_wrist
-     * left_hip, right_hip
-     * left_knee, right_knee
-     * left_ankle, right_ankle
-   - List updates in real-time as you label points
-   - Provides immediate visual feedback of labeling progress
-   - Helps track which points still need to be labeled
+3. **默认 17 个关键点中英文对照（COCO-17）**：
+   - 鼻子 (`nose`)
+   - 左眼 (`left_eye`)、右眼 (`right_eye`)
+   - 左耳 (`left_ear`)、右耳 (`right_ear`)
+   - 左肩 (`left_shoulder`)、右肩 (`right_shoulder`)
+   - 左肘 (`left_elbow`)、右肘 (`right_elbow`)
+   - 左手腕 (`left_wrist`)、右手腕 (`right_wrist`)
+   - 左髋 (`left_hip`)、右髋 (`right_hip`)
+   - 左膝 (`left_knee`)、右膝 (`right_knee`)
+   - 左脚踝 (`left_ankle`)、右脚踝 (`right_ankle`)
 
-4. Status Display:
+4. **右侧元数据状态面板**：
+   ```text
+   数据状态：仅当前数据源（未标注） / 仅已有标注 / 已有标注 + 当前数据源
+   视频/来源：[文件名].mp4
+   当前帧号：[帧编号]
+   图像 ID：[未分配（新帧） 或 已有 ID]
+   边界框 (BBox)：x=0.0, y=0.0, 宽=0.0, 高=0.0
+   可见关键点（左键）：[数量]
+   遮挡/估计关键点（右键）：[数量]
+   未标注关键点：[剩余数量]
    ```
-   Source: Current source only (not annotated)/annotation only/both source and annotations
-   Video: [filename].mp4
-   Frame: [number]
-   Image: [status]
-   BBox: x=0.0, y=0.0, w=0.0, h=0.0
-   Visible Keypoints (Left-click): [count]
-   Estimated Keypoints (Right-click): [count]
-   Unlabeled Keypoints: [remaining count]
-   ```
-   - Fully visible (v=2): Solid color
-   - Occluded (v=1): Semi-transparent
-   - To mark point as occluded:
-     1. Right-click on the point
-     2. Select "Mark as Occluded" from context menu
 
-### Saving Your Work
+### 保存工作成果
 
-**Important: Frames are NOT auto-saved!**
+**重要提示：程序不会自动保存帧标注！**
 
-1. Saving Annotations:
-   - You must explicitly click "Save Current Frame" to save your work
-   - Changes are not automatically saved when:
-     * Switching between frames
-     * Moving to a different video
-     * Closing the program
-   - Make sure to save your work before:
-     * Moving to another frame
-     * Exiting the program
-     * Taking long breaks
+1. **显式保存机制**：
+   - 完成一帧打点后，必须手动点击 **“保存当前帧标注”** 才会写入磁盘
+   - 以下操作**不会**自动保存当前未保存的修改：
+     * 拖动滑块或切换帧号
+     * 切换加载另一个视频
+     * 直接关闭或退出程序
+   - 请务必在切帧、休息或退出程序前点击保存
 
-2. Best Practices:
-   - Save after completing each keypoint set
-   - Verify your save in the metadata display
+2. **输出文件说明**：
+   - 标注数据保存在输出目录下的 `annotations.json`
+   - 对应的帧图像自动按 12 位编号保存在 `frames/` 子目录下（例如 `000000000001.jpg`）
+   - 若当前视频的同一帧已保存过，再次点击保存时会弹窗询问是否覆盖更新原标注
 
-3. Output Management:
-   - Use "Set Output Directory" to specify where annotations are saved
-   - Annotations are saved in COCO format JSON
-   - Each save updates the annotation file with current frame data
-   - For image folders, the folder basename is saved as the video/source name
-   - Numeric filename stems are saved as zero-based frame numbers
+## 自定义骨架配置
 
-### Understanding the Interface
+你可以通过修改 `pose_config.py` 自定义关键点体系：
+- `self.keypoint_names`：写入 COCO JSON 的内部关键点标识列表
+- `self.keypoint_display_names`：界面列表与画布上显示的中文名称映射字典
+- `self.skeleton`：骨骼连接关系（从 1 开始的关键点序号对）
+- `self.keypoint_colors`：每个关键点的显示颜色
 
-1. Main Display:
-   - Keypoints: Colored dots with labels
-   - Skeleton: Blue lines connecting keypoints
-   - Bounding box: Orange dashed line
-
-2. Information Panel:
-   - Displays frame metadata (video source, frame number)
-   - Shows current bounding box coordinates
-   - Tracks keypoint statistics (visible, estimated, unlabeled)
-   - Updates in real-time as you annotate
-
-3. Status Messages:
-   - Bottom status bar shows saving history with time, frame, video source, and imageID (if updating)
-     Note: new frame saving will show the ID as None, and updated frame saving will show the imageID in the annotation
-
-
-## Configuration
-
-The `pose_config.py` module allows customization of:
-- Keypoint definitions
-- Skeleton connections
-- Color schemes
-- Default paths and settings
-
-Example configuration (COCO17):
+示例配置（COCO-17）：
 
 ```python
-KEYPOINT_NAMES = [
+self.keypoint_names = [
     "nose", "left_eye", "right_eye", "left_ear", "right_ear",
     "left_shoulder", "right_shoulder", "left_elbow", "right_elbow",
     "left_wrist", "right_wrist", "left_hip", "right_hip",
     "left_knee", "right_knee", "left_ankle", "right_ankle"
 ]
 
-SKELETON_CONNECTIONS = [
-    [1, 2], [1, 3], [2, 4], [3, 5],  # Head
-    [6, 8], [8, 10], [7, 9], [9, 11],  # Arms
-    [12, 14], [14, 16], [13, 15], [15, 17]  # Legs
-]
+self.keypoint_display_names = {
+    "nose": "鼻子",
+    "left_eye": "左眼",
+    "right_eye": "右眼",
+    # ... 其余部位中文映射
+}
 ```
 
-## Visualization Features
+## 实现细节说明
 
-- **Keypoints**: 
-  - Visible keypoints shown in full color
-  - Labeled but invisible keypoints shown with transparency
-  - Each keypoint labeled with its name
-  
-- **Skeleton**: 
-  - Connections between keypoints shown in light blue
-  - Only drawn when both connected keypoints are visible
-  
-- **Bounding Box**:
-  - Dashed orange line
-  - Coordinates displayed in info panel
+### 自动边界框 (Bounding Box) 计算
+- 默认在所有已标注关键点的最外围四周各扩展 `30` 像素（padding）以生成边界框
+- 如需调整外扩边距，可修改 `annotator.py` 中 `KeypointScene.calculate_bbox` 方法内的 `padding = 30` 参数
 
-- **Information Panel**:
-  - Frame number
-  - Image ID
-  - Bounding box coordinates
-  - Keypoint visibility statistics
-
-## Implementation Details
-
-### Bounding Box Configuration
-- Default padding: 30 pixels around the keypoint extremes
-- Padding is applied in the `calculate_bbox` method:
-```python
-def calculate_bbox(self):
-    """Calculate bounding box from keypoints"""
-    if not self.keypoints:
-        return None
-        
-    valid_x = [x for x, y, v in self.keypoints.values()]
-    valid_y = [y for x, y, v in self.keypoints.values()]
-    
-    if valid_x and valid_y:
-        x_min, x_max = min(valid_x), max(valid_x)
-        y_min, y_max = min(valid_y), max(valid_y)
-        
-        # Add padding to make box slightly larger than the keypoints
-        padding = 30  # Modify this value to adjust bounding box size
-        x_min -= padding
-        y_min -= padding
-        x_max += padding
-        y_max += padding
-```
-- The padding ensures the bounding box extends beyond the keypoints for better visibility
-- You can modify the `padding` variable in the method to adjust the box size
-
-### Annotation Capabilities
-- **Dual Mode Operation**:
-  - Visualization mode: Display existing annotations
-  - Labeling mode: Create or modify keypoint annotations
-- Each keypoint can be:
-  - Labeled as visible (v=2)
-  - Labeled but marked as occluded (v=1)
-  - Unlabeled (v=0)
-
-### Metadata Handling
-The tool displays and processes various metadata:
-- Frame Information:
+### 导出 JSON 数据结构
+- **图像信息 (`images`)**：
   ```json
   {
-    "id": "unique_image_id",
-    "frame_number": "sequential_number",
-    "file_name": "image_file_name",
-    "width": "image_width",
-    "height": "image_height"
+    "id": 1,
+    "file_name": "000000000001.jpg",
+    "video_file": "demo.mp4",
+    "frame_number": 110,
+    "width": 1920,
+    "height": 1080,
+    "fps": 24.0,
+    "date_captured": "2025-02-28 21:08:42"
   }
   ```
-- Annotation Information:
+- **标注信息 (`annotations`)**：
   ```json
   {
-    "image_id": "corresponding_image_id",
-    "category_id": "person_category",
+    "id": 1,
+    "image_id": 1,
+    "category_id": 1,
     "bbox": [x, y, width, height],
-    "keypoints": [x1, y1, v1, x2, y2, v2, ...]
+    "keypoints": [x1, y1, v1, x2, y2, v2, "..."],
+    "num_keypoints": 17
   }
   ```
 
-### Source Identification Logic
-The tool employs a hierarchical system to identify and match frames and keypoints:
+## 开源许可 (License)
 
-1. **Frame Source Detection**:
-   - Checks for frames in default directory (./frames)
-   - Looks for frames relative to annotation file location
-   - Allows manual directory selection if not found
+本项目基于 MIT 许可证开源（The MIT License）。
 
-2. **Keypoint-Frame Matching**:
-   - Matches frames to annotations using image_id
-   - Validates frame numbers against video sequence
-   - Handles both video-extracted frames and individual images
+## 致谢
 
-3. **Data Validation**:
-   - Ensures frame numbers are sequential
-   - Validates keypoint coordinates against image dimensions
-   - Verifies consistency between frame and annotation metadata
-
-## Contributing
-
-Feel free to submit issues and enhancement requests.
-
-## License
-
-The MIT License (MIT)
-
-Copyright (c) 2025 human_pose_annotator contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-## Acknowledgments
-
-This tool uses the COCO keypoint format standard for human pose estimation.
+本工具采用标准 COCO Keypoint 数据格式规范，服务于人体与动物姿态估计研究。

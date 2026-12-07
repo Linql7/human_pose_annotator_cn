@@ -2,15 +2,40 @@ import sys
 import json
 import os
 import cv2
+import numpy as np
 from datetime import datetime
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
                            QHBoxLayout, QLabel, QPushButton, QFileDialog, 
-                           QListWidget, QGraphicsView, QGraphicsScene, QSlider,
+                           QListWidget, QListWidgetItem, QGraphicsView, QGraphicsScene, QSlider,
                            QSpinBox, QMessageBox, QComboBox, QTextEdit)
 from PyQt5.QtGui import QImage, QPixmap, QPainter, QPen, QColor, QTextCursor
-from PyQt5.QtCore import Qt, QRectF
+from PyQt5.QtCore import Qt, QRectF, QTranslator, QLocale, QLibraryInfo
 
 from pose_config import*
+
+
+def imread_unicode(image_path):
+    """支持中文路径的图片读取"""
+    try:
+        data = np.fromfile(image_path, dtype=np.uint8)
+        if data.size == 0:
+            return None
+        return cv2.imdecode(data, cv2.IMREAD_COLOR)
+    except Exception:
+        return None
+
+
+def imwrite_unicode(output_path, frame):
+    """支持中文路径的图片保存"""
+    try:
+        ext = os.path.splitext(output_path)[1] or ".jpg"
+        success, encoded = cv2.imencode(ext, frame)
+        if not success:
+            return False
+        encoded.tofile(output_path)
+        return True
+    except Exception:
+        return False
 
 
 def prefer_pyqt_qt_plugins():
@@ -85,11 +110,11 @@ class VideoProcessor:
     def save_frame(self, frame_number, output_dir, image_id):
         frame = self.get_frame(frame_number)
         if frame is not None:
-            # Format filename with 12 digits using image_id (COCO format)
+            # 使用 12 位图像 ID 格式化文件名（COCO 标准格式）
             filename = f"{image_id:012d}.jpg"
             output_path = os.path.join(output_dir, filename)
-            cv2.imwrite(output_path, frame)
-            return filename
+            if imwrite_unicode(output_path, frame):
+                return filename
         return None
     
     def close(self):
@@ -144,15 +169,15 @@ class ImageFolderProcessor:
         image_path = self.frame_paths.get(frame_number)
         if image_path is None:
             return None
-        return cv2.imread(image_path)
+        return imread_unicode(image_path)
 
     def save_frame(self, frame_number, output_dir, image_id):
         frame = self.get_frame(frame_number)
         if frame is not None:
             filename = f"{image_id:012d}.jpg"
             output_path = os.path.join(output_dir, filename)
-            cv2.imwrite(output_path, frame)
-            return filename
+            if imwrite_unicode(output_path, frame):
+                return filename
         return None
 
 class ImageViewer(QGraphicsView):
@@ -235,9 +260,9 @@ class KeypointScene(QGraphicsScene):
             if v == 1:  # Labeled but not visible
                 color.setAlpha(128)
             
-            # Draw point
+            # 绘制关键点与中文标签
             ellipse = self.addEllipse(x-3, y-3, 6, 6, QPen(color), color)
-            text = self.addText(kp_name)
+            text = self.addText(self.pose_config.get_keypoint_label(kp_name))
             text.setDefaultTextColor(color)
             text.setPos(x+5, y+5)
             
@@ -360,85 +385,85 @@ class IntegratedPoseTool(QMainWindow):
         
     def setOutputDirectory(self):
         self.output_dir = QFileDialog.getExistingDirectory(
-            self, "Select Output Directory")
+            self, "选择输出保存目录")
         if self.output_dir:
-            # Create necessary subdirectories
+            # 创建帧图片保存子目录
             os.makedirs(os.path.join(self.output_dir, "frames"), exist_ok=True)
             
-            # Check for existing annotations
+            # 检查目录下是否已有标注文件
             annotation_file = os.path.join(self.output_dir, 'annotations.json')
             if os.path.exists(annotation_file):
                 try:
-                    with open(annotation_file, 'r') as f:
+                    with open(annotation_file, 'r', encoding='utf-8') as f:
                         self.annotations = json.load(f)
                     self.normalizeAnnotations()
-                    # Update frame dropdown with existing annotations
+                    # 使用现有标注更新已标注帧下拉列表
                     self.updateFrameDropdown()
-                    QMessageBox.information(self, "Loaded Annotations", 
-                                        f"Loaded existing annotations from:\n{annotation_file}\n"
-                                        f"Contains {len(self.annotations.get('images', []))} images and "
-                                        f"{len(self.annotations.get('annotations', []))} annotations.")
+                    QMessageBox.information(self, "已加载现有标注", 
+                                        f"已从以下路径加载现有标注文件：\n{annotation_file}\n"
+                                        f"共包含 {len(self.annotations.get('images', []))} 张图片和 "
+                                        f"{len(self.annotations.get('annotations', []))} 条标注。")
                 except Exception as e:
-                    QMessageBox.warning(self, "Error", f"Failed to load existing annotations: {str(e)}")
+                    QMessageBox.warning(self, "错误", f"加载现有标注文件失败：{str(e)}")
             else:
-                QMessageBox.information(self, "New Annotations", 
-                                    f"Will create new annotations file at:\n{annotation_file}")
+                QMessageBox.information(self, "新建标注文件", 
+                                    f"将在以下路径创建新的标注文件：\n{annotation_file}")
     
         
     def exitProgram(self):
-        reply = QMessageBox.question(self, 'Exit Program',
-                                   'Are you sure you want to exit?',
+        reply = QMessageBox.question(self, '退出程序',
+                                   '确定要退出程序吗？\n（注意：未点击保存的当前帧修改将会丢失）',
                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         
         if reply == QMessageBox.Yes:
             self.close()
 
     def initUI(self):
-        self.setWindowTitle('Integrated Pose Annotation & Visualization Tool')
+        self.setWindowTitle('2D 人体姿态标注与可视化工具')
         self.setGeometry(100, 100, 1400, 800)
         
         main_widget = QWidget()
         self.setCentralWidget(main_widget)
         layout = QHBoxLayout(main_widget)
         
-        # Create image viewer with pose config
+        # 创建左侧图像画布
         self.viewer = ImageViewer(self.pose_config)
         layout.addWidget(self.viewer, stretch=2)
         
-        # Create right panel
+        # 创建右侧控制面板
         right_panel = QWidget()
         right_layout = QVBoxLayout(right_panel)
         layout.addWidget(right_panel, stretch=1)
         
-        # File controls section
+        # 文件与数据源加载区
         file_group = QVBoxLayout()
-        load_video_btn = QPushButton('Load Video')
+        load_video_btn = QPushButton('加载视频')
         load_video_btn.clicked.connect(self.loadVideo)
         file_group.addWidget(load_video_btn)
 
-        load_image_folder_btn = QPushButton('Load Image Folder')
+        load_image_folder_btn = QPushButton('加载图片文件夹')
         load_image_folder_btn.clicked.connect(self.loadImageFolder)
         file_group.addWidget(load_image_folder_btn)
         
-        load_annotations_btn = QPushButton('Load Annotations')
+        load_annotations_btn = QPushButton('加载已有标注 (JSON)')
         load_annotations_btn.clicked.connect(self.loadAnnotations)
         file_group.addWidget(load_annotations_btn)
         
-        set_output_btn = QPushButton('Set Output Directory')
+        set_output_btn = QPushButton('设置输出目录')
         set_output_btn.clicked.connect(self.setOutputDirectory)
         file_group.addWidget(set_output_btn)
         right_layout.addLayout(file_group)
         
-        # Frame selection section
+        # 帧选择与导航区
         frame_group = QVBoxLayout()
-        right_layout.addWidget(QLabel('Frame Selection:'))
+        right_layout.addWidget(QLabel('已标注帧列表 / 帧导航：'))
         
-        # Dropdown for labeled frames
+        # 已标注帧下拉框
         self.frame_dropdown = QComboBox()
         self.frame_dropdown.currentIndexChanged.connect(self.loadSelectedFrame)
         frame_group.addWidget(self.frame_dropdown)
         
-        # Frame slider for video navigation
+        # 视频帧进度滑块与数字输入框
         frame_control = QHBoxLayout()
         self.frame_slider = QSlider(Qt.Horizontal)
         self.frame_slider.valueChanged.connect(self.updateFrame)
@@ -450,50 +475,55 @@ class IntegratedPoseTool(QMainWindow):
         frame_group.addLayout(frame_control)
         right_layout.addLayout(frame_group)
         
-        # Keypoint list and controls
-        right_layout.addWidget(QLabel('Keypoints:'))
+        # 关键点列表区
+        right_layout.addWidget(QLabel('关键点列表（左键=可见[绿] / 右键=遮挡[黄]）：'))
         self.keypoint_list = QListWidget()
-        self.keypoint_list.addItems(self.pose_config.keypoint_names)
+        for kp_name in self.pose_config.keypoint_names:
+            item = QListWidgetItem(self.pose_config.get_keypoint_label(kp_name))
+            item.setData(Qt.UserRole, kp_name)
+            self.keypoint_list.addItem(item)
         self.keypoint_list.setFixedHeight(
             self.keypoint_list.sizeHintForRow(0) * len(self.pose_config.keypoint_names) + 10)
-        self.keypoint_list.currentTextChanged.connect(
-            lambda x: self.viewer.scene().set_current_keypoint(x))
+        self.keypoint_list.currentItemChanged.connect(
+            lambda current, _: self.viewer.scene().set_current_keypoint(
+                current.data(Qt.UserRole) if current else None))
         self.keypoint_list.setCurrentRow(0)
         right_layout.addWidget(self.keypoint_list)
         
-        # Control buttons
+        # 标注操作按钮区
         buttons_layout = QVBoxLayout()
-        reset_keypoint_btn = QPushButton('Reset Selected Keypoint')
+        reset_keypoint_btn = QPushButton('重置当前选中关键点')
         reset_keypoint_btn.clicked.connect(self.resetSelectedKeypoint)
         buttons_layout.addWidget(reset_keypoint_btn)
 
-        save_btn = QPushButton('Save Current Frame')
+        save_btn = QPushButton('保存当前帧标注')
         save_btn.clicked.connect(self.saveBtnClicked)  
         buttons_layout.addWidget(save_btn)
         
-        reset_btn = QPushButton('Reset All Keypoints')
+        reset_btn = QPushButton('清空当前帧所有关键点')
         reset_btn.clicked.connect(self.resetCurrent)
         buttons_layout.addWidget(reset_btn)
         
-        # Add exit button
-        exit_btn = QPushButton('Exit Program')
+        # 退出按钮
+        exit_btn = QPushButton('退出程序')
         exit_btn.clicked.connect(self.exitProgram)
         buttons_layout.addWidget(exit_btn)
         
         right_layout.addLayout(buttons_layout)
         
-        # Metadata display
-        self.info_label = QLabel()
+        # 当前帧元数据信息面板
+        self.info_label = QLabel("请先设置输出目录，并加载视频、图片文件夹或已有标注文件。")
+        self.info_label.setWordWrap(True)
         right_layout.addWidget(self.info_label)
         
-        # Set up keypoint update callback
+        # 绑定关键点状态更新回调
         self.viewer.scene().keypoint_updated = self.updateKeypointStatus
         
-        # Message prompt region
-        right_layout.addWidget(QLabel('Status Messages:'))
+        # 底部操作日志区域
+        right_layout.addWidget(QLabel('操作日志：'))
         self.message_prompt = QTextEdit()
-        self.message_prompt.setReadOnly(True)  # Make it read-only
-        self.message_prompt.setMaximumHeight(100)  # Limit height
+        self.message_prompt.setReadOnly(True)
+        self.message_prompt.setMaximumHeight(100)
         right_layout.addWidget(self.message_prompt)
     
     def saveBtnClicked(self):
@@ -501,12 +531,12 @@ class IntegratedPoseTool(QMainWindow):
         if not image_data:
             return
 
-        current_video = image_data.get("video_file", "Unknown")
-        current_frame = image_data.get("frame_number", "Unknown")
-        current_id = image_data.get("id", "Unknown")
+        current_video = image_data.get("video_file", "未知")
+        current_frame = image_data.get("frame_number", "未知")
+        current_id = image_data.get("id", "未知")
         
-        # Add status message
-        message = f"Saved: Frame {current_frame} (ID: {current_id}) from {current_video}"
+        # 添加保存记录到日志区
+        message = f"已保存：第 {current_frame} 帧（图像 ID: {current_id}），来源：{current_video}"
         self.addStatusMessage(message, "red")
     
     
@@ -525,23 +555,29 @@ class IntegratedPoseTool(QMainWindow):
         self.message_prompt.insertHtml(html)
         self.message_prompt.ensureCursorVisible()       
         
+    def findKeypointItem(self, keypoint_name):
+        for i in range(self.keypoint_list.count()):
+            item = self.keypoint_list.item(i)
+            if item.data(Qt.UserRole) == keypoint_name:
+                return item
+        return None
+
     def updateKeypointStatus(self, keypoint_name, is_labeled):
-        items = self.keypoint_list.findItems(keypoint_name, Qt.MatchExactly)
-        if items:
-            item = items[0]
-            # Get the keypoint's visibility value (v) from the scene
-            visibility = 0  # default - not labeled
+        item = self.findKeypointItem(keypoint_name)
+        if item is not None:
+            # 从画布获取当前关键点的可见性状态 (v)
+            visibility = 0  # 默认未标注
             if keypoint_name in self.viewer.scene().keypoints:
                 _, _, v = self.viewer.scene().keypoints[keypoint_name]
                 visibility = v
                 
             if is_labeled:
-                if visibility == 1:  # not visible but labeled
-                    item.setBackground(QColor(255, 255, 0))  # Yellow for not visible
-                else:  # visibility == 2, visible
-                    item.setBackground(QColor(200, 255, 200))  # Light green for visible
+                if visibility == 1:  # 已标注但遮挡
+                    item.setBackground(QColor(255, 255, 0))  # 黄色：遮挡/估计
+                else:  # visibility == 2，可见
+                    item.setBackground(QColor(200, 255, 200))  # 浅绿：可见
             else:
-                item.setBackground(QColor(255, 255, 255))  # White for unlabeled
+                item.setBackground(QColor(255, 255, 255))  # 白色：未标注
 
     def find_image(self, image_id):
         return next((img for img in self.annotations.get('images', [])
@@ -615,8 +651,8 @@ class IntegratedPoseTool(QMainWindow):
         self.annotations.setdefault('categories', [self.pose_config.get_category_config()])
 
     def writeAnnotationsFile(self):
-        with open(os.path.join(self.output_dir, 'annotations.json'), 'w') as f:
-            json.dump(self.annotations, f, indent=2)
+        with open(os.path.join(self.output_dir, 'annotations.json'), 'w', encoding='utf-8') as f:
+            json.dump(self.annotations, f, indent=2, ensure_ascii=False)
 
     def selectFrameDropdownByImageId(self, image_id):
         for i in range(self.frame_dropdown.count()):
@@ -632,30 +668,30 @@ class IntegratedPoseTool(QMainWindow):
         self.displayFrame(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB), annotation_data)
         self.updateMetadataDisplay(image_data, annotation_data)
 
-    # NEW: Enhanced load annotations method
+    # 加载已有标注文件
     def loadAnnotations(self):
         annotations_file, _ = QFileDialog.getOpenFileName(
-            self, "Select Annotations File", "", "JSON Files (*.json)")
+            self, "选择标注文件", "", "JSON 标注文件 (*.json)")
         
         if not annotations_file:
             return
             
         try:
-            with open(annotations_file, 'r') as f:
+            with open(annotations_file, 'r', encoding='utf-8') as f:
                 self.annotations = json.load(f)
             self.normalizeAnnotations()
             
-            # Set output directory to annotations location
+            # 将输出目录自动设为该标注文件所在目录
             self.output_dir = os.path.dirname(annotations_file)
             
-            # Update frame dropdown
+            # 更新已标注帧下拉列表
             self.updateFrameDropdown()
             
-            QMessageBox.information(self, "Loaded Annotations", 
-                                  f"Successfully loaded {len(self.annotations.get('images', []))} "
-                                  f"images and {len(self.annotations.get('annotations', []))} annotations.")
+            QMessageBox.information(self, "加载标注成功", 
+                                  f"成功加载 {len(self.annotations.get('images', []))} "
+                                  f"张图片和 {len(self.annotations.get('annotations', []))} 条标注。")
         except Exception as e:
-            QMessageBox.warning(self, "Error", f"Failed to load annotations: {str(e)}")
+            QMessageBox.warning(self, "错误", f"加载标注文件失败：{str(e)}")
             
     def updateFrameDropdown(self):
         self.frame_dropdown.blockSignals(True)
@@ -663,8 +699,10 @@ class IntegratedPoseTool(QMainWindow):
         for image in self.annotations.get('images', []):
             if 'id' not in image or 'frame_number' not in image:
                 continue
+            video_name = image.get('video_file')
+            source_suffix = f", {video_name}" if video_name else ""
             self.frame_dropdown.addItem(
-                f"Frame {image['frame_number']} (ID: {image['id']})", 
+                f"第 {image['frame_number']} 帧 (ID: {image['id']}{source_suffix})", 
                 userData=image['id'])
         self.frame_dropdown.blockSignals(False)
 
@@ -706,57 +744,65 @@ class IntegratedPoseTool(QMainWindow):
             
             new_scene.update_keypoint_visuals()
         
-        # Preserve the selected keypoint
+        # 保持当前选中的关键点
         current_item = self.keypoint_list.currentItem()
         if current_item:
-            new_scene.set_current_keypoint(current_item.text())
+            new_scene.set_current_keypoint(current_item.data(Qt.UserRole))
 
     def updateMetadataDisplay(self, image_data, annotation_data):
         bbox = annotation_data.get('bbox', [0, 0, 0, 0])
         
-        # Determine the source
+        # 判断当前帧的数据来源状态
         if image_data.get('id') is None:
-            source = "Current source only (not annotated)"
+            source = "仅当前数据源（未标注）"
         else:
             if self.active_source_matches(image_data):
-                source = "Annotation and Current Source"
+                source = "已有标注 + 当前数据源"
             else:
-                source = "Annotation only"
+                source = "仅已有标注"
         
-        # Get visibility counts
+        # 统计各可见性关键点数量
         keypoints = annotation_data.get('keypoints', [])
         visible_points = len([k for k in keypoints[2::3] if k == 2])
         estimated_points = len([k for k in keypoints[2::3] if k == 1])
+        video_file = image_data.get('video_file')
+        video_display = "无" if video_file in (None, "N/A") else video_file
+        image_id = image_data.get('id')
+        id_display = "未分配（新帧）" if image_id is None else image_id
         
         info_text = (
-            f"Source: {source}\n"
-            f"Video: {image_data.get('video_file', 'N/A')}\n"
-            f"Frame: {image_data.get('frame_number', 'N/A')}\n"
-            f"Image ID: {image_data.get('id', 'N/A')}\n"
-            f"BBox: x={bbox[0]:.1f}, y={bbox[1]:.1f}, "
-            f"w={bbox[2]:.1f}, h={bbox[3]:.1f}\n"
-            f"Visible Keypoints (Left-click): {visible_points}\n"
-            f"Estimated Keypoints (Right-click): {estimated_points}\n"
-            f"Unlabeled Keypoints: {len(self.pose_config.keypoint_names) - visible_points - estimated_points}"
+            f"数据状态：{source}\n"
+            f"视频/来源：{video_display}\n"
+            f"当前帧号：{image_data.get('frame_number', '无')}\n"
+            f"图像 ID：{id_display}\n"
+            f"边界框 (BBox)：x={bbox[0]:.1f}, y={bbox[1]:.1f}, "
+            f"宽={bbox[2]:.1f}, 高={bbox[3]:.1f}\n"
+            f"可见关键点（左键）：{visible_points}\n"
+            f"遮挡/估计关键点（右键）：{estimated_points}\n"
+            f"未标注关键点：{len(self.pose_config.keypoint_names) - visible_points - estimated_points}"
         )
         self.info_label.setText(info_text)
         
     def loadVideo(self):
         video_path, _ = QFileDialog.getOpenFileName(
-            self, "Select Video File", "", "Video Files (*.mp4 *.avi *.mov)")
+            self, "选择视频文件", "", "视频文件 (*.mp4 *.avi *.mov)")
         if video_path:
             if not self.video_processor.load_video(video_path):
-                QMessageBox.warning(self, "Error", f"Failed to load video or video has no frames:\n{video_path}")
+                QMessageBox.warning(self, "错误", f"无法加载视频或视频不包含有效帧：\n{video_path}")
                 return
 
             self.activateSource(self.video_processor)
+            self.addStatusMessage(
+                f"已加载视频：{self.video_processor.video_file}（共 {self.video_processor.total_frames} 帧）",
+                "green"
+            )
 
     def loadImageFolder(self):
         image_path, _ = QFileDialog.getOpenFileName(
             self,
-            "Select Any Image in the Folder",
+            "选择目标文件夹中的任意一张图片",
             "",
-            "Image Files (*.jpg *.jpeg *.png)"
+            "图片文件 (*.jpg *.jpeg *.png)"
         )
         if not image_path:
             return
@@ -765,14 +811,18 @@ class IntegratedPoseTool(QMainWindow):
         if not self.image_folder_processor.load_folder(folder_path):
             QMessageBox.warning(
                 self,
-                "Error",
-                "No readable numbered images found in the selected folder.\n"
-                "Expected names like 000000000000.jpg, 000000000001.jpg, ..."
+                "错误",
+                "所选文件夹中未找到可读取的数字编号图片。\n"
+                "请使用纯数字文件名，例如：000000000000.jpg、000000000001.jpg ..."
             )
             return
 
         self.video_processor.close()
         self.activateSource(self.image_folder_processor)
+        self.addStatusMessage(
+            f"已加载图片文件夹：{self.image_folder_processor.video_file}（共 {len(self.image_folder_processor.frame_numbers)} 张）",
+            "green"
+        )
 
     def loadSelectedFrame(self, index):
         if index < 0:
@@ -781,34 +831,34 @@ class IntegratedPoseTool(QMainWindow):
         image_id = self.frame_dropdown.currentData()
         image_data = self.find_image(image_id)
         if image_data is None:
-            QMessageBox.warning(self, "Error", f"Annotation image ID not found: {image_id}")
+            QMessageBox.warning(self, "错误", f"未找到对应的标注图像 ID：{image_id}")
             return
         
-        # Load corresponding annotation
+        # 加载对应的标注数据
         annotation_data = self.find_annotation(image_id)
         if annotation_data is None:
-            QMessageBox.warning(self, "Error", f"Annotation data not found for image ID: {image_id}")
+            QMessageBox.warning(self, "错误", f"未找到图像 ID 为 {image_id} 的标注数据")
             return
         
-        # Sync active source frame if it matches the annotation source.
+        # 如果当前激活的数据源与该标注一致，则同步帧进度条
         if self.active_source_matches(image_data):
             self.current_frame_number = image_data.get('frame_number', 0)
             self.setFrameControls(self.current_frame_number)
             frame = self.active_source.get_frame(self.current_frame_number)
         else:
-            # Load from saved frame
+            # 从已导出的 frames 目录读取图片
             file_name = image_data.get('file_name')
             if not file_name:
-                QMessageBox.warning(self, "Error", f"Image file name missing for image ID: {image_id}")
+                QMessageBox.warning(self, "错误", f"图像 ID {image_id} 缺少文件名信息")
                 return
             image_path = os.path.join(self.output_dir, "frames", file_name)
             if not os.path.exists(image_path):
-                QMessageBox.warning(self, "Error", f"Image file not found: {image_path}")
+                QMessageBox.warning(self, "错误", f"未找到帧图片文件：{image_path}")
                 return
-            frame = cv2.imread(image_path)
+            frame = imread_unicode(image_path)
         
         if frame is None:
-            QMessageBox.warning(self, "Error", "Failed to load frame image.")
+            QMessageBox.warning(self, "错误", "读取帧图片失败。")
             return
 
         self.showFrameState(image_data, annotation_data, frame)
@@ -822,7 +872,7 @@ class IntegratedPoseTool(QMainWindow):
         frame = self.active_source.get_frame(frame_number)
         if frame is None:
             if self.active_source is self.image_folder_processor:
-                self.addStatusMessage(f"Frame {frame_number} is missing from the selected image folder.", "red")
+                self.addStatusMessage(f"所选图片文件夹中缺少第 {frame_number} 帧。", "red")
             return
 
         self.current_frame_number = frame_number
@@ -846,17 +896,17 @@ class IntegratedPoseTool(QMainWindow):
     
     def saveAnnotations(self):
         if not self.output_dir:
-            QMessageBox.warning(self, "Warning", "Please set output directory first!")
+            QMessageBox.warning(self, "提示", "请先点击“设置输出目录”选择保存位置！")
             return False
 
         if self.current_image_data is None or self.current_frame_bgr is None:
-            QMessageBox.warning(self, "Warning", "Please load a video frame or annotation frame first!")
+            QMessageBox.warning(self, "提示", "请先加载视频帧、图片文件夹或已有标注帧！")
             return False
         
         current_video = self.current_image_data.get("video_file")
         current_frame = self.current_image_data.get("frame_number")
         if current_video in (None, "N/A") or current_frame is None:
-            QMessageBox.warning(self, "Warning", "Current frame does not have video metadata to save.")
+            QMessageBox.warning(self, "提示", "当前帧缺少来源元数据，无法保存。")
             return False
         
         existing_annotation = None
@@ -865,31 +915,29 @@ class IntegratedPoseTool(QMainWindow):
         if existing_image and not existing_annotation:
             QMessageBox.warning(
                 self,
-                "Warning",
-                f"Frame {current_frame} from video \"{current_video}\" has image metadata "
-                "but no matching annotation. Please repair the annotation file before saving."
+                "提示",
+                f"来源“{current_video}”的第 {current_frame} 帧存在图像记录但缺少对应的标注数据，请先检查修复标注文件后再保存。"
             )
             return False
                     
         if existing_annotation:
-            reply = QMessageBox.question(self, 'Duplicate Frame',
-                                       f'Frame {current_frame} from video '
-                                       f'"{current_video}" already exists. '
-                                       'Do you want to update it?',
+            reply = QMessageBox.question(self, '重复帧确认',
+                                       f'来源“{current_video}”的第 {current_frame} 帧已存在标注。\n'
+                                       '是否要覆盖更新该帧的标注？',
                                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             
             if reply == QMessageBox.Yes:
-                # Update existing annotation with current scene keypoints
+                # 使用当前画布关键点更新已有标注
                 image_id = existing_image["id"]
                 
-                # Prepare keypoints from current scene
+                # 构建关键点列表
                 keypoints = self.build_keypoints()
                 
-                # Calculate bbox from current scene
+                # 计算边界框
                 bbox = self.viewer.scene().calculate_bbox() or [0, 0, 0, 0]
                 area = bbox[2] * bbox[3] if bbox else 0
                 
-                # Update existing annotation
+                # 更新已有标注字段
                 existing_annotation.update({
                     "keypoints": keypoints,
                     "num_keypoints": len(self.viewer.scene().keypoints),
@@ -897,7 +945,7 @@ class IntegratedPoseTool(QMainWindow):
                     "area": area
                 })
                 
-                # Update image info timestamp
+                # 更新图像记录时间戳
                 existing_image["date_captured"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 
                 self.writeAnnotationsFile()
@@ -907,29 +955,29 @@ class IntegratedPoseTool(QMainWindow):
                 self.selectFrameDropdownByImageId(image_id)
                 self.updateMetadataDisplay(existing_image, existing_annotation)
                 
-                QMessageBox.information(self, "Success", 
-                                      f"Frame {current_frame} updated successfully!")
+                QMessageBox.information(self, "保存成功", 
+                                      f"第 {current_frame} 帧标注更新成功！")
                 return existing_image
             else:
                 return False
         
-        # If not updating existing annotation, proceed with new annotation...
+        # 保存全新帧标注
         if self.active_source is None:
-            QMessageBox.warning(self, "Warning", "Please load a video or image folder before saving a new annotation.")
+            QMessageBox.warning(self, "提示", "保存新帧标注前，请先加载视频或图片文件夹。")
             return False
 
         frames_dir = os.path.join(self.output_dir, "frames")
         os.makedirs(frames_dir, exist_ok=True)
         
-        # For new annotation, get next available ID
+        # 生成下一个可用的图像 ID
         image_id = max([img.get("id", 0) for img in self.annotations.get("images", [])],
                        default=0) + 1
         
-        # Save current frame
+        # 导出当前帧图像
         filename = self.active_source.save_frame(current_frame, frames_dir, image_id)
         
         if filename:
-            # Create image info
+            # 创建图像记录
             image_info = {
                 "id": image_id,
                 "file_name": filename,
@@ -941,14 +989,14 @@ class IntegratedPoseTool(QMainWindow):
                 "date_captured": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             }
             
-            # Prepare keypoints
+            # 构建关键点列表
             keypoints = self.build_keypoints()
             
-            # Calculate bbox
+            # 计算边界框
             bbox = self.viewer.scene().calculate_bbox() or [0, 0, 0, 0]
             area = bbox[2] * bbox[3] if bbox else 0
             
-            # Create annotation
+            # 创建标注记录
             annotation = {
                 "id": self.next_annotation_id(),
                 "image_id": image_id,
@@ -962,7 +1010,7 @@ class IntegratedPoseTool(QMainWindow):
                 "score": 1.0
             }
             
-            # Update annotations
+            # 写入内存标注结构与文件
             self.annotations["images"].append(image_info)
             self.annotations["annotations"].append(annotation)
             self.current_image_data = image_info
@@ -971,29 +1019,27 @@ class IntegratedPoseTool(QMainWindow):
             self.writeAnnotationsFile()
             
             
-            # Update frame dropdown
+            # 刷新下拉框与界面显示
             self.updateFrameDropdown()
             
-            # Refresh the display
-            # Get the newly created/updated image ID
             selected_index = self.selectFrameDropdownByImageId(image_id)
             if selected_index >= 0:
                 self.loadSelectedFrame(selected_index)
     
         
-            QMessageBox.information(self, "Success", 
-                                  f"Frame {current_frame} saved successfully!")
+            QMessageBox.information(self, "保存成功", 
+                                  f"第 {current_frame} 帧标注保存成功！")
             
             return image_info
         else:
-            QMessageBox.warning(self, "Error", "Failed to save current frame image.")
+            QMessageBox.warning(self, "错误", "保存当前帧图像文件失败。")
             return False
             
 
     def resetSelectedKeypoint(self):
         current_item = self.keypoint_list.currentItem()
         if current_item:
-            self.viewer.scene().reset_keypoint(current_item.text())
+            self.viewer.scene().reset_keypoint(current_item.data(Qt.UserRole))
         
     def resetCurrent(self):
         self.viewer.scene().keypoints.clear()
@@ -1008,7 +1054,11 @@ class IntegratedPoseTool(QMainWindow):
 if __name__ == '__main__':
     prefer_pyqt_qt_plugins()
     app = QApplication(sys.argv)
-    pose_config=PoseConfig()
+    translator = QTranslator()
+    translations_path = QLibraryInfo.location(QLibraryInfo.TranslationsPath)
+    if translator.load(QLocale(QLocale.Chinese, QLocale.China), "qtbase", "_", translations_path):
+        app.installTranslator(translator)
+    pose_config = PoseConfig()
     tool = IntegratedPoseTool(pose_config)
     tool.show()
     sys.exit(app.exec_())
